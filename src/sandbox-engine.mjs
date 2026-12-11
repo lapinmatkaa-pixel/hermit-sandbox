@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 
 const ROOT = path.resolve(process.env.HOME, 'hermit-sandbox');
-const CHROMIUM_BIN = fs.existsSync('/data/data/com.termux/files/usr/bin/chromium-browser')
+const CHROMIUM_BIN = ['/data/data/com.termux/files/usr/bin/chromium-browser', '/data/data/com.termux/files/usr/bin/chromium'].find((p) => fs.existsSync(p));
   ? '/data/data/com.termux/files/usr/bin/chromium-browser'
   : '/data/data/com.termux/files/usr/bin/chromium';
 

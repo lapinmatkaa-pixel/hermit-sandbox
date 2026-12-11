@@ -5,7 +5,8 @@
   "scripts": {
     "start": "node --import ./src/platform-shim.mjs src/sandbox-engine.mjs",
     "cli": "node --import ./src/platform-shim.mjs src/cli.mjs",
-    "web": "node --import ./src/platform-shim.mjs src/web-server.mjs"
+    "web": "node --import ./src/platform-shim.mjs src/web-server.mjs",
+    "cloud": "node src/cloud-runner.mjs"
   },
   "dependencies": {
     "playwright-core": "^1.49.0"

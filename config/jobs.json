@@ -1,0 +1,11 @@
+[
+  {
+    "id": "hn-top",
+    "profileName": "cloud_hn",
+    "uaKey": "desktop_linux",
+    "targetUrl": "https://news.ycombinator.com",
+    "watchSelector": ".titleline > a",
+    "extractMode": "text",
+    "outputFile": "hn-top.txt"
+  }
+]
