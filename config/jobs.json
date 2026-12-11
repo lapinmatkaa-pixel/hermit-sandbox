@@ -7,5 +7,14 @@
     "watchSelector": ".titleline > a",
     "extractMode": "text",
     "outputFile": "hn-top.txt"
+  },
+  {
+    "id": "Dnya-Kanal",
+    "profileName": "hermit",
+    "uaKey": "android_chrome",
+    "targetUrl": "https://gist.github.com/zek/209bcd5888473014d4cc5d82390e7d56",
+    "watchSelector": ".titleline > a",
+    "extractMode": "m3u",
+    "outputFile": "Dnya-Kanal.m3u"
   }
 ]
