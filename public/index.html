@@ -9,8 +9,8 @@
     * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
     body { margin: 0; background: var(--bg); color: var(--text); padding: 14px; max-width: 720px; margin-inline: auto; }
     header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 14px; }
-    h1 { font-size: 1.15rem; margin: 0; letter-spacing: 0.3px; }
-    .badge { font-size: 0.75rem; background: #1e293b; color: var(--ok); padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border); }
+    h1 { font-size: 1.1rem; margin: 0; letter-spacing: 0.3px; }
+    .badge { font-size: 0.72rem; background: #1e293b; color: var(--ok); padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border); }
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 14px; }
     .card h2 { font-size: 0.95rem; margin: 0 0 10px 0; color: #93c5fd; }
     label { display: block; font-size: 0.8rem; color: var(--muted); margin: 8px 0 4px; }
@@ -27,19 +27,31 @@
     .profile-item:last-child { border-bottom: none; }
     .meta { font-size: 0.75rem; color: var(--muted); }
     a.dl { color: #60a5fa; text-decoration: none; font-size: 0.8rem; }
+    .sync-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .sync-btn { width: auto; margin: 0; padding: 7px 12px; font-size: 0.8rem; background: #0f766e; }
   </style>
 </head>
 <body>
   <header>
     <h1>HERMIT SCRAPER & SANDBOX</h1>
-    <span class="badge">Veri Çekme Aktif</span>
+    <span class="badge">Git Auto-Backup</span>
   </header>
+
+  <section class="card">
+    <div class="sync-row">
+      <div>
+        <strong style="font-size:0.88rem;">GitHub Depo Yedekleme</strong>
+        <div class="meta" id="backupMeta">Durum kontrol ediliyor...</div>
+      </div>
+      <button class="sync-btn" id="backupBtn" onclick="manualBackup()">Şimdi Yedekle</button>
+    </div>
+  </section>
 
   <section class="card">
     <h2>1. Sayfa İçeriği & Veri Çek</h2>
     <label>Hedef URL</label>
-    <input id="targetUrl" value="https://news.ycombinator.com" placeholder="https://..." />
-    <label>Hedef CSS Seçici (Örn: body, article, .titleline a, table)</label>
+    <input id="targetUrl" value="https://news.ycombinator.com" />
+    <label>Hedef CSS Seçici (Örn: body, article, .titleline a)</label>
     <input id="watchSelector" value=".titleline > a" />
     <label>Veri Çıkarma Modu</label>
     <select id="extractMode">
@@ -54,7 +66,6 @@
     <label>User-Agent Önayarı</label>
     <select id="uaKey"></select>
     <button id="runBtn" onclick="runSession()">Veriyi Çek ve Kaydet</button>
-
     <div id="resultBox" style="display:none;">
       <div class="meta-bar" id="metaBar"></div>
       <pre id="extractedOutput"></pre>
@@ -73,59 +84,53 @@
   </section>
 
   <section class="card">
-    <h2>4. Özel User-Agent Ekle</h2>
+    <h2>4. Özel User-Agent Ekle (Otomatik Yedeklenir)</h2>
     <label>Önayar Kısa Adı</label>
     <input id="newUaKey" placeholder="örn. smart_tv" />
     <label>User-Agent Dizgisi</label>
     <input id="newUaVal" placeholder="Mozilla/5.0 ..." />
-    <button onclick="addPreset()">Önayarı Kaydet</button>
+    <button onclick="addPreset()">Önayarı Kaydet ve Yedekle</button>
   </section>
 
   <section class="card">
-    <h2>5. Kullanıcı Komut Dosyası (Userscript)</h2>
+    <h2>5. Kullanıcı Komut Dosyası (Otomatik Yedeklenir)</h2>
     <textarea id="userscriptCode"></textarea>
-    <button onclick="saveUserscript()">Betiği Kaydet</button>
+    <button onclick="saveUserscript()">Betiği Kaydet ve Yedekle</button>
   </section>
 
   <script>
     let lastExtractedText = '';
 
     function render(state) {
+      if (state.backup && state.backup.lastCommit) {
+        const c = state.backup.lastCommit;
+        const pending = state.backup.pendingChanges ? ' • Bekleyen değişiklik var' : ' • Senkronize';
+        document.getElementById('backupMeta').textContent = `Son: ${c.hash} (${c.date})${pending}`;
+      }
       const sel = document.getElementById('uaKey');
-      sel.innerHTML = Object.entries(state.presets)
-        .map(([k, v]) => `<option value="${k}">${k} — ${v.slice(0, 38)}...</option>`).join('');
-
+      sel.innerHTML = Object.entries(state.presets).map(([k, v]) => `<option value="${k}">${k} — ${v.slice(0, 38)}...</option>`).join('');
       document.getElementById('userscriptCode').value = state.userscript || '';
 
       const expList = document.getElementById('exportsList');
       if (state.exportsList && state.exportsList.length) {
-        expList.innerHTML = state.exportsList.map(f => `
-          <div class="profile-item">
-            <span>${f}</span>
-            <a class="dl" href="/api/exports/${encodeURIComponent(f)}">JSON İndir</a>
-          </div>
-        `).join('');
+        expList.innerHTML = state.exportsList.map(f => `<div class="profile-item"><span>${f}</span><a class="dl" href="/api/exports/${encodeURIComponent(f)}">JSON İndir</a></div>`).join('');
       }
-
       const list = document.getElementById('profilesList');
-      if (!state.profiles.length) {
-        list.innerHTML = '<div class="meta">Henüz kayıtlı profil yok.</div>';
-        return;
-      }
-      list.innerHTML = state.profiles.map(p => `
-        <div class="profile-item">
-          <div>
-            <strong>${p.name}</strong>
-            <div class="meta">Hash: ${p.hash} • ${p.sizeBytes} B</div>
-          </div>
-          <button class="danger" onclick="deleteProfile('${p.name}')">Sıfırla</button>
-        </div>
-      `).join('');
+      if (!state.profiles.length) { list.innerHTML = '<div class="meta">Henüz kayıtlı profil yok.</div>'; return; }
+      list.innerHTML = state.profiles.map(p => `<div class="profile-item"><div><strong>${p.name}</strong><div class="meta">Hash: ${p.hash} • ${p.sizeBytes} B</div></div><button class="danger" onclick="deleteProfile('${p.name}')">Sıfırla</button></div>`).join('');
     }
 
-    async function loadState() {
-      const res = await fetch('/api/state');
-      render(await res.json());
+    async function loadState() { render(await (await fetch('/api/state')).json()); }
+
+    async function manualBackup() {
+      const btn = document.getElementById('backupBtn');
+      btn.disabled = true; btn.textContent = 'Gönderiliyor...';
+      try {
+        const data = await (await fetch('/api/backup', { method: 'POST' })).json();
+        if (data.state) render(data.state);
+        const br = data.backupResult || {};
+        alert(br.error ? 'Hata: ' + br.error : (br.message || 'Tamamlandı'));
+      } finally { btn.disabled = false; btn.textContent = 'Şimdi Yedekle'; }
     }
 
     async function runSession() {
@@ -137,9 +142,8 @@
       box.style.display = 'block';
       meta.innerHTML = '<span class="pill">Chromium yükleniyor...</span>';
       out.textContent = '';
-
       try {
-        const res = await fetch('/api/run', {
+        const data = await (await fetch('/api/run', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -149,27 +153,14 @@
             watchSelector: document.getElementById('watchSelector').value,
             extractMode: document.getElementById('extractMode').value
           })
-        });
-        const data = await res.json();
-        if (data.error) {
-          out.textContent = 'Hata: ' + data.error;
-          return;
-        }
+        })).json();
+        if (data.error) { out.textContent = 'Hata: ' + data.error; return; }
         const r = data.result;
-        meta.innerHTML = `
-          <span class="pill">Başlık: ${r.pageTitle || '-'}</span>
-          <span class="pill">Eşleşme: ${r.matchCount}</span>
-          <span class="pill">Hash: ${r.currentHash}</span>
-          <span class="pill">Değişiklik: ${r.changed ? 'EVET' : 'HAYIR'}</span>
-        `;
-        lastExtractedText = typeof r.extractedData === 'string'
-          ? r.extractedData
-          : JSON.stringify(r.extractedData, null, 2);
-        out.textContent = lastExtractedText || '(Seçiciye uyan metin bulunamadı)';
+        meta.innerHTML = `<span class="pill">Başlık: ${r.pageTitle || '-'}</span><span class="pill">Eşleşme: ${r.matchCount}</span><span class="pill">Hash: ${r.currentHash}</span>`;
+        lastExtractedText = typeof r.extractedData === 'string' ? r.extractedData : JSON.stringify(r.extractedData, null, 2);
+        out.textContent = lastExtractedText || '(Veri bulunamadı)';
         if (data.state) render(data.state);
-      } finally {
-        btn.disabled = false; btn.textContent = 'Veriyi Çek ve Kaydet';
-      }
+      } finally { btn.disabled = false; btn.textContent = 'Veriyi Çek ve Kaydet'; }
     }
 
     async function copyExtracted() {
@@ -179,33 +170,33 @@
     }
 
     async function addPreset() {
-      const key = document.getElementById('newUaKey').value;
-      const value = document.getElementById('newUaVal').value;
-      const res = await fetch('/api/presets', {
+      const data = await (await fetch('/api/presets', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ key, value })
-      });
-      const data = await res.json();
+        body: JSON.stringify({ key: document.getElementById('newUaKey').value, value: document.getElementById('newUaVal').value })
+      })).json();
       if (data.state) {
         render(data.state);
         document.getElementById('newUaKey').value = '';
         document.getElementById('newUaVal').value = '';
+        const br = data.backupResult || {};
+        alert(br.error ? 'Kaydedildi ama GitHub hatası: ' + br.error : 'Önayar kaydedildi ve GitHub\'a yedeklendi.');
       }
     }
 
     async function saveUserscript() {
-      await fetch('/api/userscript', {
+      const data = await (await fetch('/api/userscript', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code: document.getElementById('userscriptCode').value })
-      });
-      alert('Userscript kaydedildi.');
+      })).json();
+      if (data.state) render(data.state);
+      const br = data.backupResult || {};
+      alert(br.error ? 'Kaydedildi ama GitHub hatası: ' + br.error : 'Userscript kaydedildi ve GitHub\'a yedeklendi.');
     }
 
     async function deleteProfile(name) {
-      const res = await fetch('/api/profiles/' + encodeURIComponent(name), { method: 'DELETE' });
-      const data = await res.json();
+      const data = await (await fetch('/api/profiles/' + encodeURIComponent(name), { method: 'DELETE' })).json();
       if (data.state) render(data.state);
     }
 
