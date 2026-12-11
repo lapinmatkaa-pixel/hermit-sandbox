@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hermit Termux Scraper & Sandbox</title>
+  <style>
+    :root { --bg: #0b0f14; --card: #131922; --border: #243040; --text: #e6edf3; --muted: #8b9bb0; --accent: #3b82f6; --danger: #ef4444; --ok: #10b981; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 14px; max-width: 720px; margin-inline: auto; }
+    header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 14px; }
+    h1 { font-size: 1.15rem; margin: 0; letter-spacing: 0.3px; }
+    .badge { font-size: 0.75rem; background: #1e293b; color: var(--ok); padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border); }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 14px; }
+    .card h2 { font-size: 0.95rem; margin: 0 0 10px 0; color: #93c5fd; }
+    label { display: block; font-size: 0.8rem; color: var(--muted); margin: 8px 0 4px; }
+    input, select, textarea { width: 100%; background: #090d12; color: var(--text); border: 1px solid var(--border); border-radius: 7px; padding: 9px 10px; font-size: 0.9rem; }
+    textarea { font-family: monospace; min-height: 85px; }
+    button { background: var(--accent); color: #fff; border: none; border-radius: 7px; padding: 10px 14px; font-weight: 600; font-size: 0.9rem; cursor: pointer; margin-top: 10px; width: 100%; }
+    button:disabled { opacity: 0.5; }
+    button.secondary { background: #1e293b; border: 1px solid var(--border); margin-top: 8px; }
+    button.danger { background: transparent; border: 1px solid var(--danger); color: var(--danger); width: auto; padding: 5px 10px; margin: 0; font-size: 0.8rem; }
+    pre { background: #070a0e; border: 1px solid var(--border); padding: 10px; border-radius: 7px; overflow-x: auto; font-size: 0.8rem; color: #a7f3d0; white-space: pre-wrap; word-break: break-word; max-height: 360px; overflow-y: auto; }
+    .meta-bar { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; font-size: 0.78rem; color: var(--muted); }
+    .pill { background: #0f172a; border: 1px solid var(--border); padding: 3px 8px; border-radius: 5px; }
+    .profile-item { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); }
+    .profile-item:last-child { border-bottom: none; }
+    .meta { font-size: 0.75rem; color: var(--muted); }
+    a.dl { color: #60a5fa; text-decoration: none; font-size: 0.8rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>HERMIT SCRAPER & SANDBOX</h1>
+    <span class="badge">Veri Çekme Aktif</span>
+  </header>
+
+  <section class="card">
+    <h2>1. Sayfa İçeriği & Veri Çek</h2>
+    <label>Hedef URL</label>
+    <input id="targetUrl" value="https://news.ycombinator.com" placeholder="https://..." />
+    <label>Hedef CSS Seçici (Örn: body, article, .titleline a, table)</label>
+    <input id="watchSelector" value=".titleline > a" />
+    <label>Veri Çıkarma Modu</label>
+    <select id="extractMode">
+      <option value="text">Temiz Metin (Okuyucu Modu)</option>
+      <option value="structured">Yapılandırılmış Bloklar (Başlık, Paragraf, Liste, Tablo)</option>
+      <option value="m3u">M3U / M3U8 Yayın Linkleri (DOM + Ağ Trafiği)</option>
+      <option value="links">Tüm Bağlantılar (Metin + URL Listesi)</option>
+      <option value="html">Ham HTML Kaynağı</option>
+    </select>
+    <label>Kapsayıcı / Profil Adı</label>
+    <input id="profileName" value="hermit" />
+    <label>User-Agent Önayarı</label>
+    <select id="uaKey"></select>
+    <button id="runBtn" onclick="runSession()">Veriyi Çek ve Kaydet</button>
+
+    <div id="resultBox" style="display:none;">
+      <div class="meta-bar" id="metaBar"></div>
+      <pre id="extractedOutput"></pre>
+      <button class="secondary" onclick="copyExtracted()">Çekilen Veriyi Panoya Kopyala</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>2. Kaydedilen Veri Dışa Aktarımları (exports/)</h2>
+    <div id="exportsList" class="meta">Henüz dışa aktarım yok.</div>
+  </section>
+
+  <section class="card">
+    <h2>3. Aktif Sandbox Profilleri</h2>
+    <div id="profilesList">Yükleniyor...</div>
+  </section>
+
+  <section class="card">
+    <h2>4. Özel User-Agent Ekle</h2>
+    <label>Önayar Kısa Adı</label>
+    <input id="newUaKey" placeholder="örn. smart_tv" />
+    <label>User-Agent Dizgisi</label>
+    <input id="newUaVal" placeholder="Mozilla/5.0 ..." />
+    <button onclick="addPreset()">Önayarı Kaydet</button>
+  </section>
+
+  <section class="card">
+    <h2>5. Kullanıcı Komut Dosyası (Userscript)</h2>
+    <textarea id="userscriptCode"></textarea>
+    <button onclick="saveUserscript()">Betiği Kaydet</button>
+  </section>
+
+  <script>
+    let lastExtractedText = '';
+
+    function render(state) {
+      const sel = document.getElementById('uaKey');
+      sel.innerHTML = Object.entries(state.presets)
+        .map(([k, v]) => `<option value="${k}">${k} — ${v.slice(0, 38)}...</option>`).join('');
+
+      document.getElementById('userscriptCode').value = state.userscript || '';
+
+      const expList = document.getElementById('exportsList');
+      if (state.exportsList && state.exportsList.length) {
+        expList.innerHTML = state.exportsList.map(f => `
+          <div class="profile-item">
+            <span>${f}</span>
+            <a class="dl" href="/api/exports/${encodeURIComponent(f)}">JSON İndir</a>
+          </div>
+        `).join('');
+      }
+
+      const list = document.getElementById('profilesList');
+      if (!state.profiles.length) {
+        list.innerHTML = '<div class="meta">Henüz kayıtlı profil yok.</div>';
+        return;
+      }
+      list.innerHTML = state.profiles.map(p => `
+        <div class="profile-item">
+          <div>
+            <strong>${p.name}</strong>
+            <div class="meta">Hash: ${p.hash} • ${p.sizeBytes} B</div>
+          </div>
+          <button class="danger" onclick="deleteProfile('${p.name}')">Sıfırla</button>
+        </div>
+      `).join('');
+    }
+
+    async function loadState() {
+      const res = await fetch('/api/state');
+      render(await res.json());
+    }
+
+    async function runSession() {
+      const btn = document.getElementById('runBtn');
+      const box = document.getElementById('resultBox');
+      const out = document.getElementById('extractedOutput');
+      const meta = document.getElementById('metaBar');
+      btn.disabled = true; btn.textContent = 'Sayfa Taranıyor...';
+      box.style.display = 'block';
+      meta.innerHTML = '<span class="pill">Chromium yükleniyor...</span>';
+      out.textContent = '';
+
+      try {
+        const res = await fetch('/api/run', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            profileName: document.getElementById('profileName').value,
+            uaKey: document.getElementById('uaKey').value,
+            targetUrl: document.getElementById('targetUrl').value,
+            watchSelector: document.getElementById('watchSelector').value,
+            extractMode: document.getElementById('extractMode').value
+          })
+        });
+        const data = await res.json();
+        if (data.error) {
+          out.textContent = 'Hata: ' + data.error;
+          return;
+        }
+        const r = data.result;
+        meta.innerHTML = `
+          <span class="pill">Başlık: ${r.pageTitle || '-'}</span>
+          <span class="pill">Eşleşme: ${r.matchCount}</span>
+          <span class="pill">Hash: ${r.currentHash}</span>
+          <span class="pill">Değişiklik: ${r.changed ? 'EVET' : 'HAYIR'}</span>
+        `;
+        lastExtractedText = typeof r.extractedData === 'string'
+          ? r.extractedData
+          : JSON.stringify(r.extractedData, null, 2);
+        out.textContent = lastExtractedText || '(Seçiciye uyan metin bulunamadı)';
+        if (data.state) render(data.state);
+      } finally {
+        btn.disabled = false; btn.textContent = 'Veriyi Çek ve Kaydet';
+      }
+    }
+
+    async function copyExtracted() {
+      if (!lastExtractedText) return;
+      await navigator.clipboard.writeText(lastExtractedText);
+      alert('Çekilen veri panoya kopyalandı.');
+    }
+
+    async function addPreset() {
+      const key = document.getElementById('newUaKey').value;
+      const value = document.getElementById('newUaVal').value;
+      const res = await fetch('/api/presets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key, value })
+      });
+      const data = await res.json();
+      if (data.state) {
+        render(data.state);
+        document.getElementById('newUaKey').value = '';
+        document.getElementById('newUaVal').value = '';
+      }
+    }
+
+    async function saveUserscript() {
+      await fetch('/api/userscript', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: document.getElementById('userscriptCode').value })
+      });
+      alert('Userscript kaydedildi.');
+    }
+
+    async function deleteProfile(name) {
+      const res = await fetch('/api/profiles/' + encodeURIComponent(name), { method: 'DELETE' });
+      const data = await res.json();
+      if (data.state) render(data.state);
+    }
+
+    loadState();
+  </script>
+</body>
+</html>

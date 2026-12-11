@@ -1,3 +1,6 @@
 node_modules/
 profiles/*.json
 profiles/*.hash
+exports/*.json
+.env
+*.log
