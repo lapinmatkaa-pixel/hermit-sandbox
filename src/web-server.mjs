@@ -7,6 +7,7 @@ import { getBackupStatus, triggerGitBackup } from './git-backup.mjs';
 const ROOT = path.resolve(process.env.HOME, 'hermit-sandbox');
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const PRESETS_PATH = path.join(ROOT, 'config/ua-presets.json');
+const JOBS_PATH = path.join(ROOT, 'config/jobs.json');
 const USERSCRIPT_PATH = path.join(ROOT, 'scripts/custom-userscript.js');
 const PROFILES_DIR = path.join(ROOT, 'profiles');
 const EXPORTS_DIR = path.join(ROOT, 'exports');
@@ -23,9 +24,15 @@ const sendJson = (res, status, payload) => {
   res.end(JSON.stringify(payload));
 };
 
+function readJobs() {
+  if (!fs.existsSync(JOBS_PATH)) return [];
+  return JSON.parse(fs.readFileSync(JOBS_PATH, 'utf8'));
+}
+
 async function getState() {
   const presets = JSON.parse(fs.readFileSync(PRESETS_PATH, 'utf8'));
   const userscript = fs.readFileSync(USERSCRIPT_PATH, 'utf8');
+  const jobs = readJobs();
   const profiles = fs.readdirSync(PROFILES_DIR).filter((f) => f.endsWith('.json')).map((f) => {
     const name = f.replace('.json', '');
     const stat = fs.statSync(path.join(PROFILES_DIR, f));
@@ -33,7 +40,7 @@ async function getState() {
     return { name, sizeBytes: stat.size, hash: fs.existsSync(hashPath) ? fs.readFileSync(hashPath, 'utf8').trim() : '-', updatedAt: stat.mtime.toISOString() };
   });
   const exportsList = fs.existsSync(EXPORTS_DIR) ? fs.readdirSync(EXPORTS_DIR).filter((f) => f.endsWith('.json')).sort().reverse().slice(0, 10) : [];
-  return { presets, userscript, profiles, exportsList, backup: await getBackupStatus() };
+  return { presets, userscript, jobs, profiles, exportsList, backup: await getBackupStatus() };
 }
 
 http.createServer(async (req, res) => {
@@ -64,6 +71,32 @@ http.createServer(async (req, res) => {
       });
       return sendJson(res, 200, { ok: true, result, state: await getState() });
     }
+    if (req.method === 'POST' && url.pathname === '/api/jobs') {
+      const b = await readJsonBody(req);
+      if (!b.targetUrl) return sendJson(res, 400, { error: 'Hedef URL gerekli' });
+      const cleanId = (b.id || `job-${Date.now().toString(36)}`).replace(/[^a-zA-Z0-9_-]/g, '');
+      const mode = b.extractMode || 'm3u';
+      const ext = mode === 'm3u' ? 'm3u' : (mode === 'text' ? 'txt' : 'json');
+      const outputFile = (b.outputFile || `${cleanId}.${ext}`).replace(/[^a-zA-Z0-9._-]/g, '');
+      const jobs = readJobs().filter((j) => j.id !== cleanId);
+      jobs.push({
+        id: cleanId,
+        profileName: (b.profileName || `cloud_${cleanId}`).replace(/[^a-zA-Z0-9_-]/g, ''),
+        uaKey: b.uaKey || 'android_chrome',
+        targetUrl: b.targetUrl.trim(),
+        watchSelector: b.watchSelector || 'body',
+        extractMode: mode,
+        outputFile
+      });
+      fs.writeFileSync(JOBS_PATH, JSON.stringify(jobs, null, 2));
+      return sendJson(res, 200, { ok: true, backupResult: await triggerGitBackup(`add cloud job ${cleanId}`), state: await getState() });
+    }
+    if (req.method === 'DELETE' && url.pathname.startsWith('/api/jobs/')) {
+      const id = url.pathname.replace('/api/jobs/', '').replace(/[^a-zA-Z0-9_-]/g, '');
+      const jobs = readJobs().filter((j) => j.id !== id);
+      fs.writeFileSync(JOBS_PATH, JSON.stringify(jobs, null, 2));
+      return sendJson(res, 200, { ok: true, backupResult: await triggerGitBackup(`remove cloud job ${id}`), state: await getState() });
+    }
     if (req.method === 'POST' && url.pathname === '/api/presets') {
       const b = await readJsonBody(req);
       if (!b.key || !b.value) return sendJson(res, 400, { error: 'Anahtar ve değer gerekli' });
@@ -92,4 +125,4 @@ http.createServer(async (req, res) => {
   } catch (err) {
     sendJson(res, 500, { error: err.message });
   }
-}).listen(PORT, '127.0.0.1', () => console.log(`\n[+] Hermit Sandbox (Auto-Backup Aktif) hazır: http://localhost:${PORT}`));
+}).listen(PORT, '127.0.0.1', () => console.log(`\n[+] Hermit Sandbox (Cloud Jobs + Auto-Backup) hazır: http://localhost:${PORT}`));
