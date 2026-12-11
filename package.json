@@ -1,0 +1,12 @@
+{
+  "name": "hermit-termux-sandbox",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "start": "node --import ./src/platform-shim.mjs src/sandbox-engine.mjs",
+    "cli": "node --import ./src/platform-shim.mjs src/cli.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "^1.49.0"
+  }
+}
